@@ -1482,7 +1482,7 @@ views.componentes = v => {
 views.mas = v => `<h2>Más</h2><p class="sub">Herramientas y configuración</p><div class="mgrid">
   ${[['documentos', 'shield', 'Documentos', 'ITV, ficha y análisis IA'], ['facturas', 'doc', 'Facturas de taller', 'Importar y completar el plan'], ['vehiculos', 'car', 'Vehículos', 'Fichas, fotos, ITV'], ['km', 'km', 'Kilometraje', 'Lecturas y uso'], ['componentes', 'tire', 'Componentes', 'Desgaste predictivo'], ['gastos', 'euro', 'Gastos', 'Coste y €/km'], ['informes', 'pdf', 'Informes PDF', 'Historial completo'], ['copias', 'cloud', 'Copias', 'Exportar y restaurar'], ['ajustes', 'bell', 'Avisos', 'Notificaciones y umbrales']]
     .map(([h, i, t, s]) => `<a href="#${h}" class="rv"><span class="tile">${ico(i)}</span><div class="t">${t}</div><div class="s">${s}</div></a>`).join('')}</div>
-  <p class="note" style="text-align:center;margin-top:18px;letter-spacing:.2em">GESCAR · V2.6</p>`;
+  <p class="note" style="text-align:center;margin-top:18px;letter-spacing:.2em">GESCAR · V2.7</p>`;
 
 views.vehiculos = () => `<h2>Vehículos</h2><p class="sub">Cada vehículo con su historial independiente</p>${S.vehicles.map(v => `<div class="card vcard rv" onclick="formVehicle(S.vehicles.find(x=>x.id==='${v.id}'))">
   <div class="vimg">${photoLayer(v)}${carSVG(v, {suf: 'v'})}</div>
@@ -1584,7 +1584,7 @@ async function prepImage(file, max = 2200) {
 async function gemini(parts, onTry) {
   const key = S.meta.gemKey; if (!key) throw new Error('NOKEY');
   const models = [S.meta.gemModel, ...GEM_MODELS].filter((m, i, a) => m && a.indexOf(m) === i);
-  let last;
+  let last, quota = false;
   for (const m of models) {
     onTry && onTry(m);
     let r;
@@ -1600,11 +1600,80 @@ async function gemini(parts, onTry) {
     const body = await r.text(); last = `${r.status}: ${body.slice(0, 200)}`;
     if (r.status === 404 || (r.status === 400 && /model/i.test(body) && !/API key/i.test(body))) continue;
     if (r.status === 400 && /API key|API_KEY/i.test(body)) throw new Error('La clave de API no es válida.');
-    if (r.status === 429) throw new Error('Has superado el límite gratuito de Gemini por ahora. Espera un minuto (o hasta mañana) y vuelve a intentarlo.');
+    if (r.status === 429) { quota = true; continue; }   // cada modelo tiene su propio cupo gratuito
     if (r.status === 403) throw new Error('La clave no tiene permiso para la API de Gemini (403).');
     throw new Error('Error de Gemini ' + last);
   }
+  if (quota) { const e = new Error('Has superado el límite gratuito de Gemini en todos sus modelos. Espera un rato (el cupo diario se renueva cada día) o usa Claude.'); e.code = 'QUOTA'; throw e; }
   throw new Error('Ningún modelo de Gemini disponible. ' + (last || ''));
+}
+
+/* ---------- Claude (API de Anthropic) como motor alternativo ---------- */
+const CLAUDE_MODELS = ['claude-sonnet-5-5', 'claude-haiku-5-5'];
+let LAST_ENGINE = '';
+async function claudeAI(parts, onTry) {
+  const key = S.meta.claudeKey; if (!key) throw new Error('NOKEY');
+  const content = parts.map(p => p.inline_data ? {type: 'image', source: {type: 'base64', media_type: p.inline_data.mime_type === 'application/pdf' ? 'application/pdf' : p.inline_data.mime_type, data: p.inline_data.data}} : {type: 'text', text: p.text})
+    .map(c => c.source?.media_type === 'application/pdf' ? {type: 'document', source: c.source} : c);
+  content.push({type: 'text', text: 'Responde ÚNICAMENTE con el JSON pedido, sin texto antes ni después.'});
+  const models = [S.meta.claudeModel, ...CLAUDE_MODELS].filter((m, i, a) => m && a.indexOf(m) === i);
+  let last;
+  for (const m of models) {
+    onTry && onTry('Claude · ' + m);
+    let r;
+    try {
+      r = await fetch('https://api.anthropic.com/v1/messages', {method: 'POST', headers: {'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true'},
+        body: JSON.stringify({model: m, max_tokens: 8000, messages: [{role: 'user', content}]})});
+    } catch (e) { throw new Error('Sin conexión con Claude. Comprueba Internet.'); }
+    const body = await r.text();
+    if (r.ok) {
+      const j = JSON.parse(body); const txt = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+      const a = txt.indexOf('{'), b = txt.lastIndexOf('}'); if (a < 0 || b < a) throw new Error('Claude no devolvió datos válidos.');
+      if (S.meta.claudeModel !== m) await setMeta('claudeModel', m);
+      LAST_ENGINE = 'Claude'; return JSON.parse(txt.slice(a, b + 1));
+    }
+    last = `${r.status}: ${body.slice(0, 200)}`;
+    if (r.status === 404 || (r.status === 400 && /model/i.test(body))) continue;
+    if (r.status === 401) throw new Error('La clave de Claude no es válida.');
+    if (r.status === 400 && /credit|balance|billing/i.test(body)) throw new Error('La cuenta de la API de Claude no tiene saldo. Añade crédito en la consola de Anthropic.');
+    if (r.status === 429 || r.status === 529) { const e = new Error('Claude está saturado o has llegado a tu límite. Prueba en un momento.'); e.code = 'QUOTA'; throw e; }
+    throw new Error('Error de Claude ' + last);
+  }
+  throw new Error('Ningún modelo de Claude disponible. ' + (last || ''));
+}
+const hasAI = () => !!(S.meta.gemKey || S.meta.claudeKey);
+/* Motor IA: Gemini (gratis) primero; si se agota el cupo o falla, Claude */
+async function aiJSON(parts, onTry) {
+  if (S.meta.claudeFirst && S.meta.claudeKey) return claudeAI(parts, onTry);
+  if (S.meta.gemKey) {
+    try { const r = await gemini(parts, onTry); LAST_ENGINE = 'Gemini'; return r; }
+    catch (e) {
+      if (!S.meta.claudeKey || /no es válida|permiso/i.test(e.message) && e.code !== 'QUOTA') throw e;
+      onTry && onTry(e.code === 'QUOTA' ? 'Gemini sin cupo → Claude' : 'Gemini falló → Claude');
+      return claudeAI(parts, onTry);
+    }
+  }
+  if (S.meta.claudeKey) return claudeAI(parts, onTry);
+  throw new Error('NOKEY');
+}
+/* Sin clave de Claude: enviar las páginas a la app de Claude (gratis con tu cuenta) */
+async function shareToClaude(fotoIds, prompt) {
+  const files = [];
+  for (const id of (fotoIds || []).slice(0, 10)) {
+    if (id instanceof Blob) { files.push(id instanceof File ? id : new File([id], `documento_${files.length + 1}.jpg`, {type: id.type || 'image/jpeg'})); continue; }
+    const rec = DB.mem ? {blob: memPhotos[id]} : await DB.get('photos', id); if (rec?.blob) files.push(new File([rec.blob], `documento_${files.length + 1}.jpg`, {type: 'image/jpeg'})); }
+  try { await navigator.clipboard.writeText(prompt); } catch (e) {}
+  try { if (navigator.canShare && navigator.canShare({files})) { await navigator.share({files, text: prompt}); toast('Elige Claude en el menú de compartir'); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  toast('Instrucciones copiadas: abre Claude, pega el texto y adjunta las fotos');
+}
+function quotaHelp(retry, fotoIds, prompt) {
+  return `<div class="card" style="margin-top:10px"><div class="eyebrow" style="color:var(--info)">Analizar con Claude</div>
+    <p class="note" style="margin:6px 0 10px">${S.meta.claudeKey ? 'Claude también ha fallado; prueba de nuevo en un momento.' : 'Añade una clave de la API de Claude y GESCAR la usará automáticamente cuando Gemini se quede sin cupo. O envía las páginas a la app de Claude y te las analiza en el chat.'}</p>
+    <div class="grid2"><button class="btn sm" id="qClaude">${S.meta.claudeKey ? 'Reintentar' : 'Configurar Claude'}</button><button class="btn sec sm" id="qShare">Enviar a la app Claude</button></div></div>`;
+}
+function bindQuota(s, retry, fotoIds, prompt) {
+  const a = s.querySelector('#qClaude'); if (a) a.onclick = () => { s.close(); S.meta.claudeKey ? retry() : gemSetup(retry, true); };
+  const b = s.querySelector('#qShare'); if (b) b.onclick = () => shareToClaude(fotoIds, prompt);
 }
 
 /* ---------- Ajustes adicionales detectados en la factura ---------- */
@@ -1802,7 +1871,7 @@ function captureInvoice() {
       <div class="grid2"><label class="btn">${ico('cam')} ${pages.length ? 'Otra foto' : 'Hacer foto'}<input type="file" accept="image/*" capture="environment" hidden data-in></label>
       <label class="btn sec">${ico('doc')} Galería / PDF<input type="file" accept="image/*,application/pdf" multiple hidden data-in></label></div>
       <button class="btn block" id="cpGo" style="margin-top:12px;${pages.length ? '' : 'opacity:.45;pointer-events:none'}">${ico('spark')} Analizar con IA${pages.length ? ` (${pages.length})` : ''}</button>
-      <p class="note" style="margin-top:10px">${S.meta.gemKey ? 'Lector IA: Google Gemini · ' + esc(S.meta.gemModel || GEM_MODELS[0]) : '<a href="#" onclick="gemSetup();return false">Configura el lector IA (gratis) antes de analizar</a>'}</p>`;
+      <p class="note" style="margin-top:10px">${hasAI() ? 'Motor IA: ' + [S.meta.gemKey ? 'Gemini' : '', S.meta.claudeKey ? 'Claude' : ''].filter(Boolean).join(' → ') : '<a href="#" onclick="gemSetup();return false">Configura el motor IA (Gemini gratis o Claude) antes de analizar</a>'}</p>`;
     b.querySelectorAll('[data-m]').forEach(x => x.onclick = () => { modo = x.dataset.m; draw(); });
     b.querySelectorAll('[data-rm]').forEach(x => x.onclick = () => { pages.splice(+x.dataset.rm, 1); draw(); });
     b.querySelectorAll('[data-in]').forEach(inp => inp.onchange = () => { for (const f of inp.files) pages.push({file: f, url: /^image\//.test(f.type) ? URL.createObjectURL(f) : ''}); draw(); });
@@ -1812,7 +1881,7 @@ function captureInvoice() {
 }
 async function importInvoices(files, separate) {
   if (!files || !files.length) return;
-  if (!S.meta.gemKey) { gemSetup(() => importInvoices(files)); return; }
+  if (!hasAI()) { gemSetup(() => importInvoices(files)); return; }
   files = [...files];
   const s = sheet({title: 'Analizando factura', body: `<div style="text-align:center;padding:10px 0 4px">${ringHTML(0, 96)}<p id="fxSt" style="margin:14px 0 4px">Preparando ${files.length} archivo(s)…</p><p class="note" id="fxSt2">Lectura dato a dato: taller, fecha, km, líneas, referencias, importes e IVA</p></div><div class="bar"><i id="fxBar" style="width:5%;animation:none;transition:width .6s"></i></div>`});
   const st = t => s.querySelector('#fxSt').textContent = t, bar = p => s.querySelector('#fxBar').style.width = p + '%';
@@ -1835,12 +1904,12 @@ async function importInvoices(files, separate) {
     if (separate) {
       for (let k = 1; k < parts.length; k++) {
         st(`Leyendo factura ${k} de ${parts.length - 1} con IA…`); bar(30 + 65 * k / (parts.length - 1));
-        const out = await gemini([parts[0], parts[k]], m => s.querySelector('#fxSt2').textContent = 'Modelo: ' + m);
+        const out = await aiJSON([parts[0], parts[k]], m => s.querySelector('#fxSt2').textContent = 'Modelo: ' + m);
         const fl = (out.facturas || (Array.isArray(out) ? out : [out])).filter(Boolean); fl.forEach(x => x._doc = k - 1); list.push(...fl);
       }
     } else {
       st('Leyendo la factura con IA…'); bar(55);
-      const out = await gemini(parts, m => s.querySelector('#fxSt2').textContent = 'Modelo: ' + m);
+      const out = await aiJSON(parts, m => s.querySelector('#fxSt2').textContent = 'Modelo: ' + m);
       list = (out.facturas || (Array.isArray(out) ? out : [out])).filter(Boolean);
     }
     bar(100);
@@ -1850,7 +1919,8 @@ async function importInvoices(files, separate) {
     runQueue(norm, separate ? norm.map(F => docs[F._doc]) : docs);
   } catch (e) {
     console.error(e);
-    s.querySelector('.sheet-b').innerHTML = `<div class="warnbox">${ico('alert')}<div>${esc(e.message === 'NOKEY' ? 'Falta la clave de Gemini.' : e.message)}</div></div><button class="btn sec block" onclick="this.closest('.sheet-bg').remove();gemSetup()">Configurar lector IA</button>`;
+    s.querySelector('.sheet-b').innerHTML = `<div class="warnbox">${ico('alert')}<div>${esc(e.message === 'NOKEY' ? 'Falta configurar el motor IA.' : e.message)}</div></div><button class="btn sec block" onclick="this.closest('.sheet-bg').remove();gemSetup()">Configurar motor IA</button>${e.code === 'QUOTA' || e.message === 'NOKEY' ? quotaHelp() : ''}`;
+    bindQuota(s, () => importInvoices(files, separate), files, 'Analiza estas fotos de facturas de taller de mi vehículo dato a dato (taller, nº, fecha, km, líneas con referencia e importe, IVA y total) y prepara el JSON de importación para GESCAR.');
   }
 }
 function snapshot() { const o = {}; S.vehicles.forEach(v => { const a = alerts(v); o[v.id] = {h: health(v), bad: a.filter(x => x.status === 'bad').length, warn: a.filter(x => x.status === 'warn').length, sin: of('plan', v).filter(p => p.activo !== false && !lastDone(p)).length}; }); return o; }
@@ -1891,15 +1961,23 @@ async function importInvoiceJSON(file) {
   const list = j.facturas || (Array.isArray(j) ? j : null); if (!list) { toast('No contiene facturas'); return; }
   runQueue(list.map(normFactura), []);
 }
-function gemSetup(after) {
-  const s = sheet({title: 'Lector IA de facturas', body: `
+function gemSetup(after, focusClaude) {
+  const s = sheet({title: 'Motor IA', body: `
     <p style="margin-top:0">GESCAR usa <b>Google Gemini</b> (capa gratuita de Google AI Studio) para leer fotos y PDF de facturas. Solo necesitas una clave gratuita:</p>
     <ol class="note" style="font-size:13px;padding-left:18px;line-height:1.6"><li>Entra en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> con tu cuenta de Google.</li><li>Pulsa <b>Create API key</b> y cópiala.</li><li>Pégala aquí abajo.</li></ol>
     <div class="fld"><label>Clave de API de Gemini</label><input id="gk" value="${esc(S.meta.gemKey || '')}" placeholder="AIza…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
     <div class="fld"><label>Modelo (avanzado)</label><input id="gm" value="${esc(S.meta.gemModel || GEM_MODELS[0])}" autocapitalize="off" spellcheck="false"></div>
+    <h3 id="clH">Claude (alternativa automática)</h3>
+    <p class="note" style="margin-top:0">Si Gemini agota su límite gratuito, GESCAR analiza con <b>Claude</b>. Necesita una clave de la API de Anthropic (<a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>). Es de pago por uso y va aparte de tu suscripción a Claude.</p>
+    <div class="fld"><label>Clave de API de Claude</label><input id="ck" value="${esc(S.meta.claudeKey || '')}" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <div class="fld"><label>Modelo de Claude</label><select id="cm">${[['claude-sonnet-5-5', 'Claude Sonnet 5.5 (recomendado)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (más económico)'], ['claude-opus-5-5', 'Claude Opus 5.5 (máxima precisión)']].map(([k, l]) => `<option value="${k}" ${k === (S.meta.claudeModel || CLAUDE_MODELS[0]) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <label class="chk" style="display:flex;gap:10px;padding:6px 2px 12px"><input type="checkbox" id="cf" ${S.meta.claudeFirst ? 'checked' : ''}> Usar siempre Claude primero</label>
     <button class="btn block" id="gkSave">Guardar</button>
-    <p class="note" style="margin-top:12px">La clave se guarda solo en este iPhone. En la capa gratuita, Google puede usar el contenido enviado para mejorar sus productos: las facturas de taller no suelen tener datos delicados, pero tenlo en cuenta.</p>`});
-  s.querySelector('#gkSave').onclick = async () => { await setMeta('gemKey', s.querySelector('#gk').value.trim()); await setMeta('gemModel', s.querySelector('#gm').value.trim() || GEM_MODELS[0]); s.close(); toast('Lector IA configurado'); if (after) after(); else render(); };
+    <p class="note" style="margin-top:12px">Las claves se guardan solo en este iPhone. En la capa gratuita, Google puede usar el contenido enviado para mejorar sus productos; tenlo en cuenta con documentos que lleven datos personales.</p>`});
+  if (focusClaude) setTimeout(() => { s.querySelector('#clH')?.scrollIntoView({block: 'start'}); s.querySelector('#ck')?.focus(); }, 250);
+  s.querySelector('#gkSave').onclick = async () => { await setMeta('gemKey', s.querySelector('#gk').value.trim()); await setMeta('gemModel', s.querySelector('#gm').value.trim() || GEM_MODELS[0]);
+    await setMeta('claudeKey', s.querySelector('#ck').value.trim()); await setMeta('claudeModel', s.querySelector('#cm').value); await setMeta('claudeFirst', s.querySelector('#cf').checked);
+    s.close(); toast('Motor IA configurado'); if (after) after(); else render(); };
 }
 
 /* ---------- Facturas preparadas por Claude en el repositorio (importar/pendientes.json) ---------- */
@@ -1945,7 +2023,7 @@ views.facturas = v => {
       <button class="btn" onclick="captureInvoice()">${ico('cam')} Fotografiar</button>
       <label class="btn sec">${ico('pdf')} PDF / archivo<input type="file" accept="application/pdf,image/*" multiple hidden onchange="importInvoices(this.files);this.value=''"></label>
     </div>
-    <div class="row" style="margin-top:12px;justify-content:space-between"><a href="#" class="note" onclick="gemSetup();return false">${S.meta.gemKey ? '✓ Lector IA configurado' : '⚙︎ Configurar lector IA (gratis)'}</a>
+    <div class="row" style="margin-top:12px;justify-content:space-between"><a href="#" class="note" onclick="gemSetup();return false">${hasAI() ? '✓ Motor IA: ' + [S.meta.gemKey ? 'Gemini' : '', S.meta.claudeKey ? 'Claude' : ''].filter(Boolean).join(' → ') : '⚙︎ Configurar motor IA'}</a>
       <label class="note" style="cursor:pointer;text-decoration:underline">Importar .json<input type="file" accept="application/json,.json" hidden onchange="importInvoiceJSON(this.files[0]);this.value=''"></label></div>
   </div>
   <div class="grid2 rv" style="grid-template-columns:repeat(3,1fr);margin-bottom:4px">
@@ -2066,7 +2144,7 @@ function anaCard(v) {
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${r.itv?.resultado ? `<span class="pill ${/desfav|negativ/i.test(r.itv.resultado) ? 'bad' : 'ok'}">ITV ${esc(r.itv.resultado)}</span>` : ''}
         <span class="pill ${(r.defectos || []).length ? 'warn' : 'ok'}">${(r.defectos || []).length} defecto(s)</span>
         <span class="pill info">${(r.recomendaciones || []).length} recomendación(es)</span>
-        <span class="pill grey">${a.modo === 'ia' ? 'IA' : 'Rápido'} · ${fDate(a.fecha.slice(0, 10))}</span></div>
+        <span class="pill grey">${a.modo === 'ia' ? (a.motor || 'IA') : 'Rápido'} · ${fDate(a.fecha.slice(0, 10))}</span></div>
       <div class="grid2" style="margin-top:12px"><button class="btn sec sm" onclick="showAnalysis()">Ver informe</button><button class="btn sm" onclick="analyzeDocs()">${ico('spark')} Volver a analizar</button></div>`
     : `<button class="btn block" style="margin-top:12px" ${docs.length ? '' : 'disabled style="margin-top:12px;opacity:.5"'} onclick="analyzeDocs()">${ico('spark')} Analizar con IA</button>`}
   </div>`;
@@ -2081,12 +2159,12 @@ function analyzeDocs(onlyId) {
       <span style="flex:1"><b style="font-weight:550">${esc(d.titulo || docTipo(d.tipo)[1])}</b><br><span class="note">${esc(docTipo(d.tipo)[1])} · ${d.fecha ? fDate(d.fecha) : ''} · ${(d.fotos || []).length} pág.</span></span></label>`).join('')}</div>
     <button class="btn block" id="adGo" style="margin-top:14px">${ico('spark')} Analizar con IA</button>
     <button class="btn sec block" id="adQuick" style="margin-top:8px">Análisis rápido sin IA (datos guardados)</button>
-    <p class="note" style="margin-top:10px">${S.meta.gemKey ? 'Motor IA: Google Gemini · ' + esc(S.meta.gemModel || GEM_MODELS[0]) : 'Para el análisis con IA necesitas la clave gratuita de Gemini: <a href="#" id="adKey">configurar</a>.'}</p>`});
+    <p class="note" style="margin-top:10px">${hasAI() ? 'Motor IA: ' + [S.meta.gemKey ? 'Gemini' : '', S.meta.claudeKey ? 'Claude' : ''].filter(Boolean).join(' → ') + ' · <a href="#" id="adKey">ajustes</a>' : 'Para el análisis con IA configura Gemini (gratis) o Claude: <a href="#" id="adKey">configurar</a>.'}</p>`});
   const sel = () => [...s.querySelectorAll('[data-ad]:checked')].map(x => x.dataset.ad);
   const k = s.querySelector('#adKey'); if (k) k.onclick = e => { e.preventDefault(); s.close(); gemSetup(() => analyzeDocs(onlyId)); };
   s.querySelector('#adQuick').onclick = async () => { const ids = sel(); s.close(); const res = localAnalysis(v, ids); await setMeta(anaKey(v), {fecha: new Date().toISOString(), modo: 'rapido', docs: ids, res}); render(); showAnalysis(); };
   s.querySelector('#adGo').onclick = () => { const ids = sel(); if (!ids.length) { toast('Elige al menos un documento'); return; } s.close();
-    if (!S.meta.gemKey) { gemSetup(() => runAnalysis(v, ids)); return; } runAnalysis(v, ids); };
+    if (!hasAI()) { gemSetup(() => runAnalysis(v, ids)); return; } runAnalysis(v, ids); };
 }
 function anaContext(v, docs) {
   return {vehiculo: {nombre: v.alias, marca: v.marca, modelo: v.modelo, motor: v.motor, anio: v.anio, km_actual: curKm(v), uso_km_dia: Math.round(kmDia(v)), neumaticos: v.neumaticos, proxima_itv_guardada: v.itv || null},
@@ -2136,14 +2214,18 @@ async function runAnalysis(v, ids) {
       parts.push({inline_data: {mime_type: 'image/jpeg', data: await fileToB64(b)}});
     }
     st('El motor IA está analizando todo el documento…'); bar(60);
-    const res = await gemini(parts, m => s.querySelector('#anSt2').textContent = 'Modelo: ' + m);
+    const res = await aiJSON(parts, m => s.querySelector('#anSt2').textContent = 'Modelo: ' + m);
     bar(100);
-    await setMeta(anaKey(v), {fecha: new Date().toISOString(), modo: 'ia', docs: ids, res});
+    await setMeta(anaKey(v), {fecha: new Date().toISOString(), modo: 'ia', motor: LAST_ENGINE, docs: ids, res});
     s.close(); render(); showAnalysis();
   } catch (e) {
     console.error(e);
-    s.querySelector('.sheet-b').innerHTML = `<div class="warnbox">${ico('alert')}<div>${esc(e.message === 'NOKEY' ? 'Falta la clave de Gemini.' : e.message)}</div></div>
-      <div class="grid2"><button class="btn sec" onclick="this.closest('.sheet-bg').remove();gemSetup()">Configurar IA</button><button class="btn" onclick="this.closest('.sheet-bg').remove();analyzeDocs()">Reintentar</button></div>`;
+    s.querySelector('.sheet-b').innerHTML = `<div class="warnbox">${ico('alert')}<div>${esc(e.message === 'NOKEY' ? 'Falta configurar el motor IA.' : e.message)}</div></div>
+      <div class="grid2"><button class="btn sec" onclick="this.closest('.sheet-bg').remove();gemSetup()">Configurar IA</button><button class="btn" onclick="this.closest('.sheet-bg').remove();analyzeDocs()">Reintentar</button></div>
+      ${e.code === 'QUOTA' || e.message === 'NOKEY' ? quotaHelp() : ''}
+      <button class="btn sec block" style="margin-top:8px" id="qQuick">Análisis rápido sin IA</button>`;
+    bindQuota(s, () => runAnalysis(v, ids), docs.flatMap(d => d.fotos || []), 'Analiza estos documentos de ITV / informes técnicos de mi ' + (v.modelo || v.alias) + ' (' + fKm(curKm(v)) + '): resultado, defectos con su código y solución, mediciones, riesgos para la próxima ITV y recomendaciones priorizadas.');
+    s.querySelector('#qQuick').onclick = async () => { s.close(); await setMeta(anaKey(v), {fecha: new Date().toISOString(), modo: 'rapido', docs: ids, res: localAnalysis(v, ids)}); render(); showAnalysis(); };
   }
 }
 /* Análisis rápido sin IA: a partir de los datos guardados y del plan */
@@ -2189,7 +2271,7 @@ function showAnalysis() {
     <div class="health">${ringHTML(r.puntuacion ?? null, 104)}<div class="hstats">
       <div class="hstat"><span>Estado</span><b style="text-transform:capitalize">${esc(r.estado_general || '—')}</b></div>
       ${r.itv ? `<div class="hstat"><span>ITV</span><b>${esc(r.itv.resultado || '—')}</b></div><div class="hstat"><span>Próxima</span><b>${r.itv.proxima ? fDate(r.itv.proxima) : '—'}</b></div>` : ''}
-      <div class="hstat"><span>Análisis</span><b>${a.modo === 'ia' ? 'IA' : 'Rápido'} · ${fDate(a.fecha.slice(0, 10))}</b></div></div></div>
+      <div class="hstat"><span>Análisis</span><b>${a.modo === 'ia' ? (a.motor || 'IA') : 'Rápido'} · ${fDate(a.fecha.slice(0, 10))}</b></div></div></div>
     <p style="font-size:14px;line-height:1.55;margin:14px 2px">${esc(r.resumen || '')}</p>
     ${(r.defectos || []).length ? `<h3>Defectos detectados</h3><div class="card">${r.defectos.map(d => `<div class="item" style="cursor:default;align-items:flex-start"><span class="tile ${/grave/i.test(d.calificacion) ? 'bad' : 'warn'}" style="width:34px;height:34px;border-radius:10px">${ico('alert')}</span><div class="grow"><div class="t" style="font-size:14px">${esc(d.codigo || '')} ${esc(d.descripcion || '')}</div>
       <div class="s">${esc(d.calificacion || '')}${d.sistema ? ' · ' + esc(d.sistema) : ''}${d.bloquea_itv ? ' · <b style="color:var(--bad)">impide pasar la ITV</b>' : ''}</div>
@@ -2200,7 +2282,7 @@ function showAnalysis() {
     ${(r.historial || []).length ? `<h3>Historial de ITV</h3><div class="tl">${r.historial.map(h => `<div class="ev ${/desfav|negativ/i.test(h.resultado || '') ? 'correctivo' : 'preventivo'}"><div class="card" style="padding:10px 14px"><div class="date">${h.fecha ? fDate(h.fecha) : ''}${h.km ? ' · ' + fKm(h.km) : ''}</div><div style="font-size:13.5px">${esc(h.resultado || '—')}${h.estacion ? ' · ' + esc(h.estacion) : ''}</div></div></div>`).join('')}</div>` : ''}
     ${(r.preparacion_itv || []).length ? `<h3>Preparación para la ITV</h3><div class="card">${r.preparacion_itv.map(t => `<div class="item" style="cursor:default"><span class="tile" style="width:30px;height:30px;border-radius:9px">${ico('check')}</span><div class="grow" style="font-size:13.5px">${esc(t)}</div></div>`).join('')}</div>` : ''}
     ${(r.consistencia || []).length || (r.dudas || []).length ? `<h3>Incoherencias y dudas</h3><div class="card">${[...(r.consistencia || []), ...(r.dudas || [])].map(t => `<div class="item" style="cursor:default"><div class="grow note" style="font-size:13px">${esc(t)}</div></div>`).join('')}</div>` : ''}
-    ${r.datos_vehiculo ? `<h3>Datos del vehículo leídos</h3><div class="card"><div class="kv">${Object.entries(r.datos_vehiculo).filter(([, x]) => x).map(([k, x]) => `<span>${esc(k.replace(/_/g, ' '))}</span><span>${esc(x)}</span>`).join('')}</div></div>` : ''}
+    ${r.datos_vehiculo && Object.values(r.datos_vehiculo).some(Boolean) ? `<h3>Datos del vehículo leídos</h3><div class="card"><div class="kv">${Object.entries(r.datos_vehiculo).filter(([, x]) => x).map(([k, x]) => `<span>${esc(k.replace(/_/g, ' '))}</span><span>${esc(x)}</span>`).join('')}</div></div>` : ''}
     ${acts.length || kmNew.length || itvNew ? `<h3>Aplicar a GESCAR</h3><div class="card">
       ${itvNew ? `<label class="chk" style="display:flex;gap:10px;padding:8px 0"><input type="checkbox" data-ap="itv" checked> Fijar la próxima ITV el ${fDate(itvNew)}</label>` : ''}
       ${kmNew.map((k, i) => `<label class="chk" style="display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line)"><input type="checkbox" data-ap="km${i}" checked> Registrar ${fKm(k.km)} el ${fDate(k.fecha)} <span class="note">(${esc(k.fuente || '')})</span></label>`).join('')}
