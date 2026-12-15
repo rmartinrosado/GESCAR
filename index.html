@@ -1480,9 +1480,9 @@ views.componentes = v => {
 
 /* ---------- MÁS ---------- */
 views.mas = v => `<h2>Más</h2><p class="sub">Herramientas y configuración</p><div class="mgrid">
-  ${[['documentos', 'shield', 'Documentos', 'ITV, ficha técnica'], ['facturas', 'doc', 'Facturas de taller', 'Importar y completar el plan'], ['vehiculos', 'car', 'Vehículos', 'Fichas, fotos, ITV'], ['km', 'km', 'Kilometraje', 'Lecturas y uso'], ['componentes', 'tire', 'Componentes', 'Desgaste predictivo'], ['gastos', 'euro', 'Gastos', 'Coste y €/km'], ['informes', 'pdf', 'Informes PDF', 'Historial completo'], ['copias', 'cloud', 'Copias', 'Exportar y restaurar'], ['ajustes', 'bell', 'Avisos', 'Notificaciones y umbrales']]
+  ${[['documentos', 'shield', 'Documentos', 'ITV, ficha y análisis IA'], ['facturas', 'doc', 'Facturas de taller', 'Importar y completar el plan'], ['vehiculos', 'car', 'Vehículos', 'Fichas, fotos, ITV'], ['km', 'km', 'Kilometraje', 'Lecturas y uso'], ['componentes', 'tire', 'Componentes', 'Desgaste predictivo'], ['gastos', 'euro', 'Gastos', 'Coste y €/km'], ['informes', 'pdf', 'Informes PDF', 'Historial completo'], ['copias', 'cloud', 'Copias', 'Exportar y restaurar'], ['ajustes', 'bell', 'Avisos', 'Notificaciones y umbrales']]
     .map(([h, i, t, s]) => `<a href="#${h}" class="rv"><span class="tile">${ico(i)}</span><div class="t">${t}</div><div class="s">${s}</div></a>`).join('')}</div>
-  <p class="note" style="text-align:center;margin-top:18px;letter-spacing:.2em">GESCAR · V2.5</p>`;
+  <p class="note" style="text-align:center;margin-top:18px;letter-spacing:.2em">GESCAR · V2.6</p>`;
 
 views.vehiculos = () => `<h2>Vehículos</h2><p class="sub">Cada vehículo con su historial independiente</p>${S.vehicles.map(v => `<div class="card vcard rv" onclick="formVehicle(S.vehicles.find(x=>x.id==='${v.id}'))">
   <div class="vimg">${photoLayer(v)}${carSVG(v, {suf: 'v'})}</div>
@@ -1965,7 +1965,7 @@ views.facturas = v => {
 };
 
 /* ===================== DOCUMENTOS PRINCIPALES (ITV, ficha técnica…) ===================== */
-const DOC_TIPOS = [['itv', 'Informe de ITV', 'shield'], ['itvfactura', 'Factura de ITV', 'euro'], ['ficha', 'Ficha técnica', 'car'], ['tarjetaitv', 'Tarjeta / hoja de ITV', 'calendar'], ['permiso', 'Permiso de circulación', 'doc'], ['seguro', 'Seguro', 'shield'], ['otro', 'Otro documento', 'doc']];
+const DOC_TIPOS = [['itv', 'Informe de ITV', 'shield'], ['itvfactura', 'Factura de ITV', 'euro'], ['ficha', 'Ficha técnica', 'car'], ['tarjetaitv', 'Tarjeta / hoja de ITV', 'calendar'], ['informe', 'Informe técnico / inspección', 'wrench'], ['permiso', 'Permiso de circulación', 'doc'], ['seguro', 'Seguro', 'shield'], ['otro', 'Otro documento', 'doc']];
 const docTipo = k => DOC_TIPOS.find(t => t[0] === k) || DOC_TIPOS[DOC_TIPOS.length - 1];
 let PENDING_DOCS = null;
 
@@ -1980,8 +1980,9 @@ views.documentos = v => {
   <div class="card rv" style="background:linear-gradient(135deg,rgba(201,169,110,.14),rgba(201,169,110,.03));border-color:rgba(201,169,110,.3)">
     <div class="row"><span class="tile ${st}">${ico('shield')}</span><div class="grow"><div class="eyebrow" style="color:var(--gold)">Próxima ITV</div>
       <div style="font-size:24px;font-weight:250">${v.itv ? fDate(v.itv) : 'Sin fecha'}</div>
-      <div class="note">${dias == null ? 'Añade el informe de ITV o indica la fecha en la ficha' : dias <= 0 ? '<b style="color:var(--bad)">Caducada</b>' : `Faltan <b style="color:${st === 'warn' ? 'var(--warn)' : 'inherit'}">${dias} días</b>`}${itvDoc?.datos?.resultado ? ' · última: ' + esc(itvDoc.datos.resultado) : ''}</div></div>
+      <div class="note">${dias == null ? 'Añade el informe de ITV o indica la fecha en la ficha' : dias <= 0 ? '<b style="color:var(--bad)">Caducada</b>' : `Faltan <b style="color:${st === 'warn' ? 'var(--warn)' : 'inherit'}">${dias} días</b>`}${(itvDoc?.datos?.Resultado || itvDoc?.datos?.resultado) ? ' · última: ' + esc(itvDoc.datos.Resultado || itvDoc.datos.resultado) : ''}</div></div>
       ${itvDoc ? `<button class="btn sm" onclick="openDoc2('${itvDoc.id}')">Ver</button>` : ''}</div></div>
+  ${anaCard(v)}
   ${docs.length ? `<div class="mgrid">${docs.sort((a, b) => orden.indexOf(a.tipo) - orden.indexOf(b.tipo)).map(d => { const t = docTipo(d.tipo); const cad = d.caducidad ? daysBetween(todayISO(), d.caducidad) : null;
     return `<a href="#" class="rv" style="padding:0;overflow:hidden" onclick="openDoc2('${d.id}');return false">
       <div style="height:150px;background:#0d0e11;position:relative;overflow:hidden">${d.fotos?.[0] ? `<img data-ph="${d.fotos[0]}" style="width:100%;height:100%;object-fit:cover;object-position:top;opacity:.92">` : `<div style="display:flex;height:100%;align-items:center;justify-content:center;color:var(--gold)">${ico(t[2])}</div>`}
@@ -2009,7 +2010,8 @@ function openDoc2(id) {
       ${d.fecha ? `<div class="kv"><span>Fecha</span><span>${fDate(d.fecha)}</span>${d.caducidad ? `<span>Validez hasta</span><span>${fDate(d.caducidad)}</span>` : ''}</div>` : ''}
       ${d.datos ? `<div class="kv" style="margin-top:8px">${Object.entries(d.datos).map(([k, x]) => `<span>${esc(k)}</span><span>${esc(Array.isArray(x) ? x.join(' · ') : x)}</span>`).join('')}</div>` : ''}
       ${d.notas ? `<p class="note" style="margin-top:10px">${esc(d.notas)}</p>` : ''}
-      <div class="grid2" style="margin-top:12px"><button class="btn sec sm" id="dvEdit">Editar</button><button class="btn sec sm" id="dvShare">Compartir</button></div></div>`;
+      <div class="grid2" style="margin-top:12px"><button class="btn sec sm" id="dvEdit">Editar</button><button class="btn sec sm" id="dvShare">Compartir</button></div>
+      ${ANA_TIPOS.includes(d.tipo) ? `<button class="btn block sm" id="dvAna" style="margin-top:8px">${ico('spark')} Analizar este documento con IA</button>` : ''}</div>`;
   document.body.appendChild(ov); fillThumbs(ov);
   const strip = ov.querySelector('#dvStrip');
   strip.addEventListener('scroll', () => { const k = Math.round(strip.scrollLeft / strip.clientWidth); const pg = ov.querySelector('#dvPg'); if (pg && fotos.length) pg.textContent = (k + 1) + ' / ' + fotos.length; }, {passive: true});
@@ -2017,6 +2019,7 @@ function openDoc2(id) {
   ov.querySelector('#dvX').onclick = () => ov.remove();
   ov.querySelector('#dvInfo').onclick = () => { const p = ov.querySelector('#dvPanel'); p.style.display = p.style.display === 'none' ? 'block' : 'none'; };
   ov.querySelector('#dvEdit').onclick = () => { ov.remove(); formDoc(d); };
+  const an = ov.querySelector('#dvAna'); if (an) an.onclick = () => { ov.remove(); analyzeDocs(d.id); };
   ov.querySelector('#dvShare').onclick = async () => {
     const k = Math.round(strip.scrollLeft / strip.clientWidth); const id2 = fotos[k]; if (!id2) return;
     const rec = DB.mem ? {blob: memPhotos[id2]} : await DB.get('photos', id2); if (!rec?.blob) return;
@@ -2045,6 +2048,179 @@ function formDoc(d) {
     },
     onDelete: isNew ? null : async () => { for (const id of d.fotos || []) await delPhoto(id); await remove('docs', d.id); },
   });
+}
+
+
+/* ---------- ANÁLISIS IA DE DOCUMENTOS DE ITV E INFORMES TÉCNICOS ---------- */
+const ANA_TIPOS = ['itv', 'informe', 'tarjetaitv', 'ficha'];
+const anaKey = v => 'ana_' + v.id;
+const URG = {alta: ['Alta', 'bad'], media: ['Media', 'warn'], baja: ['Baja', 'info']};
+function anaCard(v) {
+  const docs = of('docs', v).filter(d => ANA_TIPOS.includes(d.tipo));
+  const a = S.meta[anaKey(v)];
+  const r = a?.res;
+  return `<div class="card rv" style="border-color:rgba(138,184,255,.28);background:linear-gradient(135deg,rgba(138,184,255,.10),rgba(138,184,255,.02))">
+    <div class="row"><span class="tile" style="color:var(--info)">${ico('spark')}</span><div class="grow"><div class="eyebrow" style="color:var(--info)">Análisis IA · ITV e informes técnicos</div>
+      <div class="note" style="margin-top:2px">${docs.length ? `${docs.length} documento(s) analizables de ${esc(v.alias)}` : 'Añade el informe de ITV o un informe técnico para analizarlo'}</div></div></div>
+    ${r ? `<div style="margin-top:12px;font-size:13.5px;line-height:1.5">${esc(r.resumen || '')}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${r.itv?.resultado ? `<span class="pill ${/desfav|negativ/i.test(r.itv.resultado) ? 'bad' : 'ok'}">ITV ${esc(r.itv.resultado)}</span>` : ''}
+        <span class="pill ${(r.defectos || []).length ? 'warn' : 'ok'}">${(r.defectos || []).length} defecto(s)</span>
+        <span class="pill info">${(r.recomendaciones || []).length} recomendación(es)</span>
+        <span class="pill grey">${a.modo === 'ia' ? 'IA' : 'Rápido'} · ${fDate(a.fecha.slice(0, 10))}</span></div>
+      <div class="grid2" style="margin-top:12px"><button class="btn sec sm" onclick="showAnalysis()">Ver informe</button><button class="btn sm" onclick="analyzeDocs()">${ico('spark')} Volver a analizar</button></div>`
+    : `<button class="btn block" style="margin-top:12px" ${docs.length ? '' : 'disabled style="margin-top:12px;opacity:.5"'} onclick="analyzeDocs()">${ico('spark')} Analizar con IA</button>`}
+  </div>`;
+}
+function analyzeDocs(onlyId) {
+  const v = curV(); const docs = of('docs', v).filter(d => ANA_TIPOS.includes(d.tipo) || d.id === onlyId).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+  if (!docs.length) { toast('No hay documentos de ITV ni informes técnicos'); return; }
+  const pre = id => onlyId ? id === onlyId : ['itv', 'informe', 'tarjetaitv'].includes(docs.find(d => d.id === id).tipo);
+  const s = sheet({title: 'Analizar documentos', body: `
+    <p class="note" style="margin-top:0">El motor IA lee cada página completa: resultado, defectos con su código, mediciones (frenado, emisiones, alineación…), kilómetros, fechas y datos del vehículo, y los cruza con el plan de mantenimiento de ${esc(v.alias)}.</p>
+    <div class="chklist">${docs.map(d => `<label class="chk" style="display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)"><input type="checkbox" data-ad="${d.id}" ${pre(d.id) ? 'checked' : ''}>
+      <span style="flex:1"><b style="font-weight:550">${esc(d.titulo || docTipo(d.tipo)[1])}</b><br><span class="note">${esc(docTipo(d.tipo)[1])} · ${d.fecha ? fDate(d.fecha) : ''} · ${(d.fotos || []).length} pág.</span></span></label>`).join('')}</div>
+    <button class="btn block" id="adGo" style="margin-top:14px">${ico('spark')} Analizar con IA</button>
+    <button class="btn sec block" id="adQuick" style="margin-top:8px">Análisis rápido sin IA (datos guardados)</button>
+    <p class="note" style="margin-top:10px">${S.meta.gemKey ? 'Motor IA: Google Gemini · ' + esc(S.meta.gemModel || GEM_MODELS[0]) : 'Para el análisis con IA necesitas la clave gratuita de Gemini: <a href="#" id="adKey">configurar</a>.'}</p>`});
+  const sel = () => [...s.querySelectorAll('[data-ad]:checked')].map(x => x.dataset.ad);
+  const k = s.querySelector('#adKey'); if (k) k.onclick = e => { e.preventDefault(); s.close(); gemSetup(() => analyzeDocs(onlyId)); };
+  s.querySelector('#adQuick').onclick = async () => { const ids = sel(); s.close(); const res = localAnalysis(v, ids); await setMeta(anaKey(v), {fecha: new Date().toISOString(), modo: 'rapido', docs: ids, res}); render(); showAnalysis(); };
+  s.querySelector('#adGo').onclick = () => { const ids = sel(); if (!ids.length) { toast('Elige al menos un documento'); return; } s.close();
+    if (!S.meta.gemKey) { gemSetup(() => runAnalysis(v, ids)); return; } runAnalysis(v, ids); };
+}
+function anaContext(v, docs) {
+  return {vehiculo: {nombre: v.alias, marca: v.marca, modelo: v.modelo, motor: v.motor, anio: v.anio, km_actual: curKm(v), uso_km_dia: Math.round(kmDia(v)), neumaticos: v.neumaticos, proxima_itv_guardada: v.itv || null},
+    plan: of('plan', v).filter(p => p.activo !== false).map(p => { const st = planStatus(p); return {operacion: p.nombre, ultima: st.ld ? `${st.ld.fecha || '?'} · ${st.ld.km ?? '?'} km` : 'sin registro', estado: STATUS[st.status], prevista: st.estFecha}; }),
+    componentes: of('components', v).filter(c => c.activo !== false).map(c => { const st = compStatus(c); const l = (c.lecturas || []).slice(-1)[0]; return {nombre: c.nombre, montaje: c.fechaMontaje || null, ultima_medida: l ? `${l.valor} ${c.medida?.unidad || ''} (${l.fecha})` : null, desgaste_pct: Math.round(st.pct * 100)}; }),
+    avisos_abiertos: of('faults', v).filter(f => f.estado !== 'resuelta').map(f => f.titulo),
+    documentos: docs.map(d => ({tipo: docTipo(d.tipo)[1], titulo: d.titulo, fecha: d.fecha, validez: d.caducidad, paginas: (d.fotos || []).length, datos_guardados: d.datos || null}))};
+}
+function promptAnalisis(ctx) {
+  return `Eres inspector técnico de ITV en España y jefe de taller con 25 años de experiencia. Analiza COMPLETOS los documentos adjuntos (informes de ITV, hojas de inspección, tarjeta ITV, ficha técnica o informes técnicos de taller) del vehículo descrito abajo. Lee cada casilla, código de defecto (RD 920/2017 y Manual de Procedimiento de Inspección), medición, fecha, sello y anotación manuscrita. No inventes: si algo no se lee, indícalo en "dudas". Cruza lo leído con el plan de mantenimiento y los avisos actuales para dar recomendaciones concretas y priorizadas, pensando en superar la próxima ITV.
+
+CONTEXTO DEL VEHÍCULO Y SU MANTENIMIENTO (datos de la app GESCAR):
+${JSON.stringify(ctx)}
+
+Devuelve SOLO JSON con esta forma (textos en español, claros y breves):
+{"resumen":"4-6 frases con lo más importante",
+"estado_general":"bueno|aceptable|deficiente","puntuacion":0,
+"itv":{"resultado":null,"tipo":null,"fecha":"AAAA-MM-DD","proxima":"AAAA-MM-DD","estacion":null,"informe":null,"km":null},
+"defectos":[{"codigo":"04.01.06","calificacion":"leve|grave|muy grave","descripcion":"","sistema":"","causa_probable":"","solucion":"","coste_estimado":"rango en € orientativo","urgencia":"alta|media|baja","bloquea_itv":false}],
+"mediciones":[{"concepto":"p.ej. eficacia freno de servicio / desequilibrio / opacidad / alineación","valor":"","referencia":"límite o valor normal","valoracion":"correcto|vigilar|mal","comentario":""}],
+"historial":[{"fecha":"AAAA-MM-DD","resultado":"","km":null,"estacion":""}],
+"km_detectados":[{"fecha":"AAAA-MM-DD","km":0,"fuente":""}],
+"consistencia":["incoherencias entre documentos o con la app (km, matrícula, bastidor, fechas, neumáticos, motor)"],
+"riesgos_proxima_itv":[{"punto":"","motivo":"","accion":""}],
+"recomendaciones":[{"texto":"","sistema":"","urgencia":"alta|media|baja","plazo":"p.ej. antes de la ITV / 1.000 km / 3 meses"}],
+"preparacion_itv":["lista de comprobaciones concretas para el día de la ITV"],
+"datos_vehiculo":{"bastidor":null,"matricula":null,"primera_matriculacion":null,"motor":null,"neumaticos":null,"homologacion":null},
+"dudas":[]}
+La "puntuacion" (0-100) refleja el estado técnico según los documentos y el mantenimiento. En "riesgos_proxima_itv" incluye también lo que la app indica como vencido o desgastado (neumáticos, frenos, luces…) que pueda suponer un defecto en la próxima inspección.`;
+}
+async function runAnalysis(v, ids) {
+  const docs = ids.map(id => S.docs.find(d => d.id === id)).filter(Boolean);
+  const s = sheet({title: 'Analizando con IA', body: `<div style="text-align:center;padding:10px 0 4px">${ringHTML(0, 96)}<p id="anSt" style="margin:14px 0 4px">Preparando documentos…</p><p class="note" id="anSt2">Lectura completa de cada página</p></div><div class="bar"><i id="anBar" style="width:5%;animation:none;transition:width .6s"></i></div>`});
+  const st = t => s.querySelector('#anSt').textContent = t, bar = p => s.querySelector('#anBar').style.width = p + '%';
+  s.querySelector('.ring .c b').innerHTML = ico('spark'); s.querySelector('.ring .c b').style.cssText = 'width:34px;height:34px;color:var(--info)';
+  const ring = s.querySelector('.ring .val'); ring.style.transition = 'none'; ring.style.animation = 'spinring 1.4s linear infinite'; ring.style.strokeDashoffset = 2 * Math.PI * 52 * .7;
+  try {
+    const parts = [{text: promptAnalisis(anaContext(v, docs))}];
+    const fotos = docs.flatMap(d => (d.fotos || []).map(f => ({f, d})));
+    if (!fotos.length) throw new Error('Los documentos elegidos no tienen fotos.');
+    let i = 0;
+    for (const {f, d} of fotos.slice(0, 14)) {
+      i++; st(`Preparando página ${i} de ${Math.min(fotos.length, 14)}…`); bar(5 + 40 * i / Math.min(fotos.length, 14));
+      const rec = DB.mem ? {blob: memPhotos[f]} : await DB.get('photos', f); if (!rec?.blob) continue;
+      const b = await prepImage(rec.blob, 2400);
+      parts.push({text: `Documento: ${docTipo(d.tipo)[1]} · ${d.titulo || ''} · ${d.fecha || ''}`});
+      parts.push({inline_data: {mime_type: 'image/jpeg', data: await fileToB64(b)}});
+    }
+    st('El motor IA está analizando todo el documento…'); bar(60);
+    const res = await gemini(parts, m => s.querySelector('#anSt2').textContent = 'Modelo: ' + m);
+    bar(100);
+    await setMeta(anaKey(v), {fecha: new Date().toISOString(), modo: 'ia', docs: ids, res});
+    s.close(); render(); showAnalysis();
+  } catch (e) {
+    console.error(e);
+    s.querySelector('.sheet-b').innerHTML = `<div class="warnbox">${ico('alert')}<div>${esc(e.message === 'NOKEY' ? 'Falta la clave de Gemini.' : e.message)}</div></div>
+      <div class="grid2"><button class="btn sec" onclick="this.closest('.sheet-bg').remove();gemSetup()">Configurar IA</button><button class="btn" onclick="this.closest('.sheet-bg').remove();analyzeDocs()">Reintentar</button></div>`;
+  }
+}
+/* Análisis rápido sin IA: a partir de los datos guardados y del plan */
+function localAnalysis(v, ids) {
+  const docs = (ids && ids.length ? ids.map(id => S.docs.find(d => d.id === id)) : of('docs', v)).filter(Boolean);
+  const itvDoc = docs.filter(d => d.tipo === 'itv').sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''))[0];
+  const D = itvDoc?.datos || {};
+  const defs = [].concat(D['Defectos leves'] || [], D['Defectos graves'] || []).map(t => { const m = String(t).match(/^(\d\d\.\d\d\.\d\d)\s*(.*)$/); return {codigo: m ? m[1] : '', calificacion: (D['Defectos graves'] || []).includes(t) ? 'grave' : 'leve', descripcion: m ? m[2] : t, sistema: /luz|faro|óptica|lámpara/i.test(t) ? 'Alumbrado' : '', solucion: /difuminad/i.test(t) ? 'Pulir y sellar las ópticas o sustituirlas' : /luz|lámpara/i.test(t) ? 'Sustituir la lámpara o revisar el portalámparas' : '', urgencia: 'media', bloquea_itv: false}; });
+  const al = alerts(v); const comps = of('components', v).filter(c => c.activo !== false).map(c => ({c, st: compStatus(c)}));
+  const riesgos = [];
+  comps.filter(x => x.st.status === 'bad' && /neum|pastill/i.test(x.c.nombre)).forEach(x => { const l = (x.c.lecturas || []).slice(-1)[0]; riesgos.push({punto: x.c.nombre, motivo: l ? `Última medida ${l.valor} ${x.c.medida?.unidad || ''} (${fDate(l.fecha)})` : 'Desgaste estimado por tiempo y km', accion: /neum/i.test(x.c.nombre) ? 'Sustituir (mínimo legal 1,6 mm; la ITV rechaza dibujo insuficiente o neumáticos cuarteados)' : 'Sustituir pastillas y revisar discos'}); });
+  defs.forEach(d => riesgos.push({punto: d.descripcion, motivo: 'Defecto ' + d.calificacion + ' en la última ITV', accion: d.solucion || 'Reparar antes de la inspección'}));
+  const recs = [...defs.map(d => ({texto: d.solucion ? `${d.solucion} (${d.descripcion})` : d.descripcion, sistema: d.sistema || 'ITV', urgencia: 'media', plazo: 'Antes de la próxima ITV'})),
+    ...al.filter(a => a.kind === 'plan' && a.status === 'bad').slice(0, 6).map(a => ({texto: a.item.nombre + ' (vencido según el plan)', sistema: a.item.sistema || '', urgencia: 'media', plazo: 'Próximo mantenimiento'})),
+    ...comps.filter(x => x.st.status === 'bad').map(x => ({texto: 'Sustituir ' + x.c.nombre.toLowerCase(), sistema: x.c.sistema || '', urgencia: 'alta', plazo: 'Antes de la ITV'}))];
+  const km = [];
+  docs.forEach(d => { const k = num(String(D === d.datos ? D['Kilómetros'] : (d.datos || {})['Kilómetros'] || '').replace(/\D/g, '')); if (k && d.fecha) km.push({fecha: d.fecha, km: k, fuente: d.titulo}); });
+  const hist = (docs.find(d => d.tipo === 'tarjetaitv')?.datos?.Inspecciones || []).map(t => { const m = String(t).match(/^(\d\d)\/(\d\d)\/(\d{4})\s*·\s*([^·]+)(.*)$/); const kmm = String(t).match(/([\d.]{6,})\s*km/); return m ? {fecha: `${m[3]}-${m[2]}-${m[1]}`, resultado: /favorable/i.test(t) ? 'Favorable' : '', km: kmm ? num(kmm[1]) : null, estacion: m[4].trim()} : null; }).filter(Boolean);
+  const dias = v.itv ? daysBetween(todayISO(), v.itv) : null;
+  const score = Math.max(0, Math.min(100, (health(v) ?? 50) - defs.length * 3));
+  return {resumen: `${itvDoc ? `Última ITV ${D.Resultado || ''} el ${fDate(itvDoc.fecha)} con ${D['Kilómetros'] || '—'} km y ${defs.length} defecto(s) leve(s).` : 'No hay informe de ITV guardado.'} ${dias != null ? (dias > 0 ? `La próxima inspección es el ${fDate(v.itv)} (faltan ${dias} días).` : 'La ITV está caducada.') : ''} ${riesgos.length ? `Hay ${riesgos.length} punto(s) que conviene resolver antes de la inspección.` : 'No se detectan riesgos para la próxima inspección.'} Análisis rápido hecho con los datos guardados; el análisis con IA lee las fotos completas.`,
+    estado_general: score >= 70 ? 'bueno' : score >= 40 ? 'aceptable' : 'deficiente', puntuacion: score,
+    itv: itvDoc ? {resultado: D.Resultado || null, tipo: D.Tipo || null, fecha: itvDoc.fecha, proxima: itvDoc.caducidad || v.itv, estacion: D['Estación'] || null, informe: D['Informe nº'] || null, km: num(String(D['Kilómetros'] || '').replace(/\D/g, ''))} : null,
+    defectos: defs,
+    mediciones: ['Freno de servicio', 'Freno de estacionamiento', 'Opacidad', 'Alineación'].filter(k => D[k]).map(k => ({concepto: k, valor: D[k], referencia: '', valoracion: 'correcto', comentario: ''})),
+    historial: hist, km_detectados: km, consistencia: [], riesgos_proxima_itv: riesgos, recomendaciones: recs,
+    preparacion_itv: ['Comprobar todas las luces (cruce, largo, posición, intermitentes, freno, matrícula, antiniebla y marcha atrás)', 'Dibujo de neumáticos ≥ 1,6 mm y sin grietas; presión correcta', 'Sin testigos encendidos en el cuadro', 'Niveles de frenos y limpiaparabrisas; escobillas en buen estado', 'Llevar ficha técnica, permiso de circulación y seguro en vigor'],
+    datos_vehiculo: {bastidor: v.vin || D.Bastidor || null, matricula: v.matricula || null, primera_matriculacion: D['1ª matriculación'] || null, motor: v.motor || null, neumaticos: v.neumaticos || null, homologacion: D['Homologación'] || null}, dudas: []};
+}
+function showAnalysis() {
+  const v = curV(); const a = S.meta[anaKey(v)]; if (!a) return; const r = a.res || {};
+  const pill = u => { const x = URG[String(u || '').toLowerCase()] || ['—', 'grey']; return `<span class="pill ${x[1]}">${x[0]}</span>`; };
+  const valo = x => ({correcto: 'ok', vigilar: 'warn', mal: 'bad'})[String(x || '').toLowerCase()] || 'grey';
+  const kw = t => new Set(String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(w => w.length > 4 && !['cambiar', 'sustituir', 'revisar', 'antes', 'recomendacion', 'taller'].includes(w)));
+  const openKW = of('faults', v).filter(f => f.estado !== 'resuelta').map(f => kw(f.titulo));
+  const dup = t => { const k = kw(t); return openKW.some(o => [...k].filter(w => o.has(w)).length >= Math.min(2, k.size)); };
+  const kmNew = (r.km_detectados || []).filter(k => k.km && k.fecha && !kmPoints(v).some(p => p.fecha === k.fecha));
+  const itvNew = r.itv?.proxima && /^\d{4}-\d\d-\d\d$/.test(r.itv.proxima) && r.itv.proxima !== v.itv ? r.itv.proxima : null;
+  const acts = [
+    ...(r.defectos || []).map((d, i) => ({k: 'd' + i, on: !dup(d.descripcion), txt: `Aviso: ${d.codigo ? d.codigo + ' ' : ''}${d.descripcion}`, mk: () => ({titulo: `ITV${d.codigo ? ' ' + d.codigo : ''}: ${d.descripcion}${d.solucion ? ' — ' + d.solucion : ''}`, sistema: d.sistema || 'ITV', gravedad: /grave/i.test(d.calificacion) ? 'grave' : 'leve', sintomas: `Defecto ${d.calificacion || ''} detectado en el análisis de documentos`})})),
+    ...(r.recomendaciones || []).filter(x => String(x.urgencia).toLowerCase() === 'alta').map((x, i) => ({k: 'r' + i, on: !dup(x.texto), txt: `Aviso: ${x.texto}`, mk: () => ({titulo: x.texto, sistema: x.sistema || 'Otros', gravedad: 'media', sintomas: `Recomendación del análisis de documentos · plazo: ${x.plazo || '—'}`})}))];
+  const s = sheet({title: 'Informe de análisis', body: `
+    <div class="health">${ringHTML(r.puntuacion ?? null, 104)}<div class="hstats">
+      <div class="hstat"><span>Estado</span><b style="text-transform:capitalize">${esc(r.estado_general || '—')}</b></div>
+      ${r.itv ? `<div class="hstat"><span>ITV</span><b>${esc(r.itv.resultado || '—')}</b></div><div class="hstat"><span>Próxima</span><b>${r.itv.proxima ? fDate(r.itv.proxima) : '—'}</b></div>` : ''}
+      <div class="hstat"><span>Análisis</span><b>${a.modo === 'ia' ? 'IA' : 'Rápido'} · ${fDate(a.fecha.slice(0, 10))}</b></div></div></div>
+    <p style="font-size:14px;line-height:1.55;margin:14px 2px">${esc(r.resumen || '')}</p>
+    ${(r.defectos || []).length ? `<h3>Defectos detectados</h3><div class="card">${r.defectos.map(d => `<div class="item" style="cursor:default;align-items:flex-start"><span class="tile ${/grave/i.test(d.calificacion) ? 'bad' : 'warn'}" style="width:34px;height:34px;border-radius:10px">${ico('alert')}</span><div class="grow"><div class="t" style="font-size:14px">${esc(d.codigo || '')} ${esc(d.descripcion || '')}</div>
+      <div class="s">${esc(d.calificacion || '')}${d.sistema ? ' · ' + esc(d.sistema) : ''}${d.bloquea_itv ? ' · <b style="color:var(--bad)">impide pasar la ITV</b>' : ''}</div>
+      ${d.causa_probable ? `<div class="s">Causa probable: ${esc(d.causa_probable)}</div>` : ''}${d.solucion ? `<div class="s" style="color:var(--gold2)">Solución: ${esc(d.solucion)}${d.coste_estimado ? ' · ' + esc(d.coste_estimado) : ''}</div>` : ''}</div>${pill(d.urgencia)}</div>`).join('')}</div>` : ''}
+    ${(r.riesgos_proxima_itv || []).length ? `<h3>Riesgos para la próxima ITV</h3><div class="card">${r.riesgos_proxima_itv.map(x => `<div class="item" style="cursor:default;align-items:flex-start"><span class="tile bad" style="width:34px;height:34px;border-radius:10px">${ico('shield')}</span><div class="grow"><div class="t" style="font-size:14px">${esc(x.punto)}</div><div class="s">${esc(x.motivo || '')}</div><div class="s" style="color:var(--gold2)">${esc(x.accion || '')}</div></div></div>`).join('')}</div>` : ''}
+    ${(r.recomendaciones || []).length ? `<h3>Recomendaciones</h3><div class="card">${r.recomendaciones.map(x => `<div class="item" style="cursor:default"><div class="grow"><div class="t" style="font-size:13.5px">${esc(x.texto)}</div><div class="s">${esc(x.sistema || '')}${x.plazo ? ' · ' + esc(x.plazo) : ''}</div></div>${pill(x.urgencia)}</div>`).join('')}</div>` : ''}
+    ${(r.mediciones || []).length ? `<h3>Mediciones</h3><div class="card">${r.mediciones.map(m => `<div class="item" style="cursor:default"><div class="grow"><div class="t" style="font-size:13.5px">${esc(m.concepto)}</div><div class="s">${esc(m.valor || '')}${m.referencia ? ' · ref. ' + esc(m.referencia) : ''}${m.comentario ? ' · ' + esc(m.comentario) : ''}</div></div><span class="pill ${valo(m.valoracion)}">${esc(m.valoracion || '—')}</span></div>`).join('')}</div>` : ''}
+    ${(r.historial || []).length ? `<h3>Historial de ITV</h3><div class="tl">${r.historial.map(h => `<div class="ev ${/desfav|negativ/i.test(h.resultado || '') ? 'correctivo' : 'preventivo'}"><div class="card" style="padding:10px 14px"><div class="date">${h.fecha ? fDate(h.fecha) : ''}${h.km ? ' · ' + fKm(h.km) : ''}</div><div style="font-size:13.5px">${esc(h.resultado || '—')}${h.estacion ? ' · ' + esc(h.estacion) : ''}</div></div></div>`).join('')}</div>` : ''}
+    ${(r.preparacion_itv || []).length ? `<h3>Preparación para la ITV</h3><div class="card">${r.preparacion_itv.map(t => `<div class="item" style="cursor:default"><span class="tile" style="width:30px;height:30px;border-radius:9px">${ico('check')}</span><div class="grow" style="font-size:13.5px">${esc(t)}</div></div>`).join('')}</div>` : ''}
+    ${(r.consistencia || []).length || (r.dudas || []).length ? `<h3>Incoherencias y dudas</h3><div class="card">${[...(r.consistencia || []), ...(r.dudas || [])].map(t => `<div class="item" style="cursor:default"><div class="grow note" style="font-size:13px">${esc(t)}</div></div>`).join('')}</div>` : ''}
+    ${r.datos_vehiculo ? `<h3>Datos del vehículo leídos</h3><div class="card"><div class="kv">${Object.entries(r.datos_vehiculo).filter(([, x]) => x).map(([k, x]) => `<span>${esc(k.replace(/_/g, ' '))}</span><span>${esc(x)}</span>`).join('')}</div></div>` : ''}
+    ${acts.length || kmNew.length || itvNew ? `<h3>Aplicar a GESCAR</h3><div class="card">
+      ${itvNew ? `<label class="chk" style="display:flex;gap:10px;padding:8px 0"><input type="checkbox" data-ap="itv" checked> Fijar la próxima ITV el ${fDate(itvNew)}</label>` : ''}
+      ${kmNew.map((k, i) => `<label class="chk" style="display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line)"><input type="checkbox" data-ap="km${i}" checked> Registrar ${fKm(k.km)} el ${fDate(k.fecha)} <span class="note">(${esc(k.fuente || '')})</span></label>`).join('')}
+      ${acts.map(x => `<label class="chk" style="display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line)"><input type="checkbox" data-ap="${x.k}" ${x.on ? 'checked' : ''}> ${esc(x.txt)}${x.on ? '' : ' <span class="note">(ya existe)</span>'}</label>`).join('')}
+      <button class="btn block" id="anApply" style="margin-top:10px">${ico('check', 2)} Aplicar seleccionados</button></div>` : ''}
+    <div class="grid2" style="margin-top:12px"><button class="btn sec" id="anCopy">Copiar resumen</button><button class="btn sec" id="anAgain">${ico('spark')} Reanalizar</button></div>`});
+  animateIn(s);
+  const ap = s.querySelector('#anApply');
+  if (ap) ap.onclick = async () => {
+    const on = k => s.querySelector(`[data-ap="${k}"]`)?.checked; let n = 0;
+    if (itvNew && on('itv')) { v.itv = itvNew; await save('vehicles', v); n++; }
+    for (const [i, k] of kmNew.entries()) if (on('km' + i)) { await save('odometer', {id: uid(), vehicleId: v.id, fecha: k.fecha, km: num(k.km), nota: 'Leído en documento: ' + (k.fuente || '')}); n++; }
+    for (const x of acts) if (on(x.k)) { await save('faults', {id: uid(), vehicleId: v.id, fecha: todayISO(), km: curKm(v), estado: 'diagnostico', fotos: [], ...x.mk()}); n++; }
+    s.close(); render(); toast(n ? `${n} cambio(s) aplicados` : 'Nada que aplicar');
+  };
+  s.querySelector('#anAgain').onclick = () => { s.close(); analyzeDocs(); };
+  s.querySelector('#anCopy').onclick = async () => {
+    const txt = [`GESCAR · ${v.alias} · análisis ${fDate(a.fecha.slice(0, 10))}`, r.resumen, ...(r.defectos || []).map(d => `• Defecto ${d.codigo || ''} ${d.descripcion}: ${d.solucion || ''}`), ...(r.recomendaciones || []).map(x => `• ${x.texto} (${x.urgencia || ''})`)].join('\n');
+    try { await navigator.clipboard.writeText(txt); toast('Resumen copiado'); } catch (e) { toast('No se pudo copiar'); }
+  };
 }
 
 /* ---------- Documentos protegidos preparados por Claude (cifrados AES-GCM) ---------- */
